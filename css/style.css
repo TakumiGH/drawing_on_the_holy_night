@@ -200,3 +200,6 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 }
 
 .coach.fade { opacity: 0; }
+
+.cmp-note small { font-size: 10.5px; color: var(--muted); }
+.g-body p.g-src, .sheet-body p.g-src { margin-top: 10px; font-size: 12px; line-height: 1.6; color: var(--muted); }

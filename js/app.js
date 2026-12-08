@@ -115,7 +115,7 @@ async function home() {
       <header class="brand">
         <p class="brand-sub">星をつないで、星座を描く</p>
         <h1>おえかきの夜</h1>
-        <p class="brand-lead">星座の空域に見える星だけを使って、お題の星座の題材を描いてみましょう。描き終えたら、IAU推奨星座線と並べて見比べられます。</p>
+        <p class="brand-lead">星座の空域に見える星だけを使って、お題の星座の題材を描いてみましょう。描き終えたら、よく使われる星座線と並べて見比べられます。</p>
       </header>
       <nav class="modes" aria-label="お題の選び方">
         <a class="mode" href="#/start/12">
@@ -208,7 +208,8 @@ function guideHTML(c, m, d) {
       ${bright.length ? `<div><dt>おもな明るい星</dt><dd>${bright.map(s => esc(s.name)).join('、')}</dd></div>` : ''}
       <div><dt>学名</dt><dd>${esc(c.la)}</dd></div>
     </dl>
-    <p class="g-more"><a href="${esc(m.wiki)}" target="_blank" rel="noopener">Wikipediaでくわしく読む ↗</a></p>`;
+    <p class="g-more"><a href="${esc(m.wiki)}" target="_blank" rel="noopener">Wikipediaでくわしく読む ↗</a></p>
+    <p class="g-src">描き終えたあと、よく使われる星座線（IAUの星座図をもとにした線。d3-celestial による一部修正あり）と見比べられます。</p>`;
 }
 
 async function guidePage(id) {
@@ -715,11 +716,11 @@ async function comparePage(id) {
     </div>
     <div class="cmp">
       <figure class="pane"><canvas class="c-mine"></canvas><figcaption><i class="sw mine"></i>あなたの絵</figcaption></figure>
-      <figure class="pane"><canvas class="c-iau"></canvas><figcaption><i class="sw iau"></i>IAU推奨星座線</figcaption></figure>
-      <figure class="pane over" hidden><canvas class="c-over"></canvas><figcaption><span><i class="sw mine"></i>あなたの絵</span><span><i class="sw iau"></i>IAU推奨星座線</span></figcaption></figure>
+      <figure class="pane"><canvas class="c-iau"></canvas><figcaption><i class="sw iau"></i>よく使われる星座線</figcaption></figure>
+      <figure class="pane over" hidden><canvas class="c-over"></canvas><figcaption><span><i class="sw mine"></i>あなたの絵</span><span><i class="sw iau"></i>よく使われる星座線</span></figcaption></figure>
     </div>
-    <p class="stats">あなたの線 <b>${S.lines.length}</b>本 ・ IAU推奨星座線 <b>${d.lines.length}</b>本 ・ 同じ線 <b>${common}</b>本</p>
-    <p class="cmp-note">星座線の引き方は一通りではありません。${esc(m.subject || '')}らしく見えるのはどちら？</p>
+    <p class="stats">あなた <b>${S.lines.length}</b>本 ・ よく使われる線 <b>${d.lines.length}</b>本 ・ 同じ線 <b>${common}</b>本</p>
+    <p class="cmp-note">星座線の引き方は一通りではありません。${esc(m.subject || '')}らしく見えるのはどちら？<br><small>よく使われる星座線：IAUの星座図をもとにした線（d3-celestial、一部修正あり）</small></p>
     <div class="cmp-actions">
       <a class="btn" href="#/draw/${id}">描きなおす</a>
       ${mode === 'pick' ? '<a class="btn primary" href="#/list/pick">ほかの星座へ</a>' : `<button class="btn primary js-next">次のお題へ</button>`}
