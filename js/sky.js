@@ -56,10 +56,10 @@ function milkyWay(d) {
   const { w, h, v } = d.mw;
   const c = canvas(w, h), g = c.getContext('2d');
   const img = g.createImageData(w, h);
-  const A = [0, 12, 24, 40, 60, 84];
+  const A = [0, 24, 40, 58, 78, 102];
   for (let k = 0; k < w * h; k++) {
     const a = A[+v[k]];
-    img.data[k * 4] = 176; img.data[k * 4 + 1] = 184; img.data[k * 4 + 2] = 206; img.data[k * 4 + 3] = a;
+    img.data[k * 4] = 170; img.data[k * 4 + 1] = 182; img.data[k * 4 + 2] = 212; img.data[k * 4 + 3] = a;
   }
   g.putImageData(img, 0, 0);
   let cur = c;
@@ -179,11 +179,18 @@ function sprite(bv, bright) {
 
 // 等級から見かけの半径（CSS px、星の芯の大きさ）
 export function starRadius(mag, zoom = 1) {
-  const r = 0.6 + 0.2 * Math.pow(Math.max(0, 6.6 - mag), 1.45);
+  const r = 0.6 + 0.19 * Math.pow(Math.max(0, 6.6 - mag), 1.55);
   return r * Math.pow(Math.max(1, zoom), 0.3);
 }
 function starAlpha(mag) {
-  return Math.max(0.28, Math.min(1, 0.28 + (6.2 - mag) * 0.21));
+  return Math.max(0.24, Math.min(1, 0.24 + (6.2 - mag) * 0.25));
+}
+
+export function drawStar(ctx, x, y, mag, bv, alpha = 1) {
+  const r = starRadius(mag), bright = mag < 2.6, R = r / (bright ? 0.12 : 0.2);
+  ctx.globalAlpha = starAlpha(mag) * alpha;
+  ctx.drawImage(sprite(bv, bright), x - R, y - R, R * 2, R * 2);
+  ctx.globalAlpha = 1;
 }
 
 export class View {
@@ -278,7 +285,7 @@ export function render(ctx, d, v, o = {}) {
   ctx.beginPath();
   ctx.rect(-10, -10, W + 20, H + 20);
   ringsPath(ctx, d, v);
-  ctx.fillStyle = 'rgba(1,2,6,0.66)';
+  ctx.fillStyle = 'rgba(1,2,6,0.58)';
   ctx.fill('evenodd');
   // 境界線
   ctx.beginPath();
@@ -339,7 +346,7 @@ export function render(ctx, d, v, o = {}) {
     const x = v.sx(s), y = v.sy(s);
     if (x < -60 || y < -60 || x > W + 60 || y > H + 60) continue;
     const r = rad(s.mag);
-    const bright = s.mag < 1.6;
+    const bright = s.mag < 2.6;
     const core = bright ? 0.12 : 0.2;
     const R = r / core;
     ctx.globalAlpha = s.ext ? 0.4 : starAlpha(s.mag);
@@ -363,19 +370,28 @@ export function render(ctx, d, v, o = {}) {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(170,190,220,0.75)';
     const lim = 2.2 + Math.log2(Math.max(1, v.zoom)) * 1.3;
-    const pts = d.inS.map(s => [v.sx(s), v.sy(s), s.i]);
+    const pts = d.inS.map(s => [v.sx(s), v.sy(s), s.i, s.mag]);
     const boxes = (o.avoid || []).slice();
-    for (const s of d.inS) {
-      if (!s.name || s.mag > lim) continue;
-      if (/^[A-Za-z]/.test(s.name) && s.mag > 1.6) continue;
+    const named = d.inS.filter(s => s.name);
+    const top3 = new Set(named.slice(0, 3).map(s => s.i)); // inS は明るい順
+    for (const s of named) {
+      const pri = s.mag < 1.5 || (top3.has(s.i) && s.mag < 3.5);
+      if (!pri && (s.mag > lim || (/^[A-Za-z]/.test(s.name) && s.mag > 1.6))) continue;
       const w = ctx.measureText(s.name).width;
       const sx = v.sx(s), sy = v.sy(s), off = rad(s.mag) + 5;
-      for (const [bx, by] of [[sx + off, sy - 1], [sx - off - w, sy - 1], [sx - w / 2, sy - off - 7], [sx - w / 2, sy + off + 7]]) {
-        const b = [bx - 2, by - 7, bx + w + 2, by + 7];
-        if (b[0] < 2 || b[2] > W - 2 || b[1] < 2 || b[3] > H - 2) continue;
-        if (boxes.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) continue;
-        if (pts.some(([x, y, i]) => i !== s.i && x > b[0] - 2 && x < b[2] + 2 && y > b[1] - 2 && y < b[3] + 2)) continue;
-        boxes.push(b); ctx.fillText(s.name, bx, by); break;
+      const spots = [[sx + off, sy - 1], [sx - off - w, sy - 1], [sx - w / 2, sy - off - 7], [sx - w / 2, sy + off + 7],
+        [sx + off + 2, sy - off - 6], [sx - off - w - 2, sy - off - 6], [sx + off + 2, sy + off + 6], [sx - off - w - 2, sy + off + 6]];
+      // 重要な星は、暗い星（5等より暗い）とは重なってもよい
+      for (const strict of pri ? [true, false] : [true]) {
+        let done = false;
+        for (const [bx, by] of spots) {
+          const b = [bx - 2, by - 7, bx + w + 2, by + 7];
+          if (b[0] < 2 || b[2] > W - 2 || b[1] < 2 || b[3] > H - 2) continue;
+          if (boxes.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) continue;
+          if (pts.some(([x, y, i, m]) => i !== s.i && (strict || m < 5) && x > b[0] - 2 && x < b[2] + 2 && y > b[1] - 2 && y < b[3] + 2)) continue;
+          boxes.push(b); ctx.fillText(s.name, bx, by); done = true; break;
+        }
+        if (done) break;
       }
     }
   }

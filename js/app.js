@@ -1,4 +1,4 @@
-import { loadIndex, loadMyths, loadConst, View, render, renderLoupe, starRadius, lineKey } from './sky.js';
+import { loadIndex, loadMyths, loadConst, View, render, renderLoupe, starRadius, lineKey, drawStar } from './sky.js';
 
 const $app = document.getElementById('app');
 const $toast = document.getElementById('toast');
@@ -86,7 +86,7 @@ function starfield(canvas) {
     let seed = 7;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     stars = Array.from({ length: Math.round(r.width * r.height / 900) }, () => {
-      const m = Math.pow(rnd(), 2.6) * 6;
+      const m = Math.pow(rnd(), 3.2) * 4.4;
       return { x: rnd() * r.width, y: rnd() * r.height, m: 6.2 - m, p: rnd() * 6.28, f: 0.6 + rnd() * 1.4, c: rnd() };
     });
   };
@@ -94,19 +94,12 @@ function starfield(canvas) {
     const W = canvas.width / dpr, H = canvas.height / dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
     for (const s of stars) {
-      const tw = 0.82 + 0.18 * Math.sin(t / 1000 * s.f + s.p);
-      const r = starRadius(s.m) * 0.8;
-      const col = s.c < 0.2 ? '255,214,170' : s.c > 0.8 ? '190,210,255' : '245,247,255';
-      const a = Math.min(1, 0.35 + (6.2 - s.m) * 0.16) * tw;
-      ctx.fillStyle = `rgba(${col},${a})`;
-      ctx.beginPath(); ctx.arc(s.x, s.y, r * 0.7, 0, 6.29); ctx.fill();
-      if (s.m < 2.2) {
-        const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, r * 4);
-        g.addColorStop(0, `rgba(${col},${0.35 * tw})`); g.addColorStop(1, `rgba(${col},0)`);
-        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s.x, s.y, r * 4, 0, 6.29); ctx.fill();
-      }
+      const tw = 0.85 + 0.15 * Math.sin(t / 1000 * s.f + s.p);
+      drawStar(ctx, s.x, s.y, s.m, s.c < 0.2 ? 1.2 : s.c > 0.8 ? -0.1 : 0.4, tw);
     }
+    ctx.globalCompositeOperation = 'source-over';
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) raf = requestAnimationFrame(draw);
   };
   size(); raf = requestAnimationFrame(draw);
@@ -336,7 +329,6 @@ async function drawPage(id) {
       </div>
       <div class="stage-status"><span class="js-count"></span></div>
       <div class="compass" aria-hidden="true" style="transform: rotate(${(-d.rot * 180 / Math.PI).toFixed(1)}deg)"><span>N</span></div>
-      <button class="line-del" hidden>この線を消す</button>
       <div class="coach" role="note">星をタップ → 次の星をタップで線がつながります。<br>黄色い輪の星から指をすべらせても引けます。2本指で拡大・移動。</div>
     </div>
     <nav class="dock" aria-label="描く操作">
@@ -344,6 +336,7 @@ async function drawPage(id) {
       <button class="dock-b js-clear">${ico.clear}<span>全消し</span></button>
       <button class="dock-b js-hint">${ico.book}<span>ヒント</span></button>
       <button class="dock-b primary js-done">${ico.check}<span>完成</span></button>
+      <div class="dock-del" hidden><span>赤い線を</span><button class="btn js-del-no">やめる</button><button class="btn danger line-del">消す</button></div>
     </nav>
   </section>`;
 
@@ -353,6 +346,9 @@ async function drawPage(id) {
   const $undo = $app.querySelector('.js-undo'), $clear = $app.querySelector('.js-clear'), $done = $app.querySelector('.js-done');
   const $coach = $app.querySelector('.coach');
   const $del = $app.querySelector('.line-del');
+  let delShown = 0;
+  const $delBar = $app.querySelector('.dock-del');
+  $app.querySelector('.js-del-no').onclick = () => { hiLine = null; req(); };
   if (S.lines.length || localStorage.getItem('oekaki:coached')) $coach.remove();
   else setTimeout(() => $coach.classList.add('fade'), 9000);
   const dismissCoach = () => { if ($coach.isConnected) { $coach.classList.add('fade'); setTimeout(() => $coach.remove(), 600); localStorage.setItem('oekaki:coached', '1'); } };
@@ -379,7 +375,7 @@ async function drawPage(id) {
       cx = Math.max(R + 6, Math.min(v.w - R - 6, cx));
       renderLoupe(ctx, d, v, loupe[0], loupe[1], o, cx, cy, R, loupeMag());
     }
-    if (hiLine) placeDel(); else $del.hidden = true;
+    if (hiLine) placeDel(); else $delBar.hidden = true;
   };
   const req = () => { if (!raf) raf = requestAnimationFrame(paint); };
   const loupeMag = () => Math.max(2.2, 3.2 / Math.sqrt(v.zoom));
@@ -387,7 +383,7 @@ async function drawPage(id) {
     const r = cv.getBoundingClientRect();
     dpr = Math.min(3, devicePixelRatio || 1);
     cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
-    const pad = { t: 50, r: 16, b: 22, l: 16 };
+    const pad = { t: 66, r: 16, b: 22, l: 16 };
     if (!v) v = new View(d, r.width, r.height, pad); else v.resize(r.width, r.height, pad);
     paint();
   };
@@ -456,6 +452,10 @@ async function drawPage(id) {
     const t = Math.max(0, Math.min(1, ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / L2));
     return Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1)));
   }
+  function endGap(k, px, py) {
+    const [a, b] = S.lines[k];
+    return Math.min(Math.hypot(v.sx(d.S[a]) - px, v.sy(d.S[a]) - py), Math.hypot(v.sx(d.S[b]) - px, v.sy(d.S[b]) - py));
+  }
   function lineAt(px, py) {
     let best = -1, bd = 9;
     S.lines.forEach(([a, b], k) => {
@@ -472,10 +472,8 @@ async function drawPage(id) {
   function placeDel() {
     const [a, b] = hiLine, A = d.S[a], B = d.S[b];
     const mx = (v.sx(A) + v.sx(B)) / 2, my = (v.sy(A) + v.sy(B)) / 2;
-    $del.hidden = false;
-    const w = $del.offsetWidth || 120;
-    $del.style.left = Math.max(8, Math.min(v.w - w - 8, mx - w / 2)) + 'px';
-    $del.style.top = Math.max(8, Math.min(v.h - 52, my - 62)) + 'px';
+    if ($delBar.hidden) delShown = performance.now();
+    $delBar.hidden = false;
   }
   const buzz = () => navigator.vibrate?.(8);
   function addLine(a, b) {
@@ -531,12 +529,14 @@ async function drawPage(id) {
     if (g.type === 'pan') { v.pan(p[0] - prev[0], p[1] - prev[1]); req(); return; }
     const moved = Math.hypot(p[0] - g.x0, p[1] - g.y0) > 10;
     // 拡大鏡を出して指を置いたあとは、すべらせて星を選ぶ（指の動きを拡大鏡の倍率で細かくする）
-    if (g.type === 'tap' && loupe && (g.slide || performance.now() - g.t0 > 200)) {
+    if (!g.slide && Math.hypot(p[0] - g.x0, p[1] - g.y0) > 6 && performance.now() - g.t0 < 250) g.early = true;
+    if (g.type === 'tap' && loupe && !g.early && (g.slide || performance.now() - g.t0 >= 250)) {
       g.slide = true;
       const k = loupeMag();
       const q = [g.x0 + (p[0] - g.x0) / k, g.y0 + (p[1] - g.y0) / k];
+      if (Math.hypot(q[0] - g.x0, q[1] - g.y0) > 58 / k + 4) { g.cancel = true; candidate = null; } else g.cancel = false;
       g.q = q; loupe = q;
-      candidate = nearest(q[0], q[1]);
+      if (!g.cancel) candidate = nearest(q[0], q[1]);
       req();
       return;
     }
@@ -576,16 +576,16 @@ async function drawPage(id) {
       if (t != null) { addLine(g.star, t); S.selected = t; }
     } else if (type === 'tap' && g.slide) {
       // 拡大鏡で確かめて離した → その星に決める
-      const star = g.q ? nearest(g.q[0], g.q[1]) : candidate;
+      const star = g.cancel ? null : g.q ? nearest(g.q[0], g.q[1]) : candidate;
       if (star != null) tapStar(star);
     } else if (type === 'tap') {
       const now = performance.now();
-      const held = now - g.t0 > 250 && !hadLoupe && g.star != null; // （拡大鏡なしで長押し）
+      const held = now - g.t0 > 250 && g.star != null; // （拡大鏡なしで長押し）
       const near = d.inS.map(s => [Math.hypot(v.sx(s) - p[0], v.sy(s) - p[1]), s.i]).filter(x => x[0] <= HIT).sort((x, y) => x[0] - y[0]);
       const k = lineAt(p[0], p[1]);
       const lineD = k >= 0 ? lineDist(k, p[0], p[1]) : Infinity;
       const close = near.filter(x => x[0] <= 12);
-      if (k >= 0 && lineD < 7 && (!near.length || near[0][0] > 9 || lineD < near[0][0] - 2)) {
+      if (k >= 0 && lineD <= 6 && (!near.length || near[0][0] > 11) && endGap(k, p[0], p[1]) > 14) {
         // 線の上をタップ → 線を選ぶ（新しい線は作らない）
         hiLine = S.lines[k]; S.selected = null;
       } else if (!near.length) {
@@ -593,7 +593,7 @@ async function drawPage(id) {
         if (dbl) { animateTo(zoomTarget(p[0], p[1], 2)); lastTap = null; }
         else lastTap = [p[0], p[1], now];
         S.selected = null; hiLine = null;
-      } else if (!held && v.zoom < 11.5 && !(near[0][0] <= 3 && (near.length < 2 || near[1][0] >= 9)) &&
+      } else if (!held && v.zoom < 11.5 && !((near[0][0] <= 3 && (near.length < 2 || near[1][0] >= 9)) || (near[0][0] <= 4 && (near.length < 2 || near[1][0] >= near[0][0] * 2 + 4))) &&
                  (close.length >= 2 || (near.length >= 2 && near[1][0] - near[0][0] < 8 && near[0][0] > 6))) {
         // どの星を狙ったか分からない → 近い星どうしが十分離れて見える倍率まで拡大する
         const grp = (close.length >= 2 ? close : near.slice(0, 2)).map(x => d.S[x[1]]);
@@ -601,7 +601,17 @@ async function drawPage(id) {
         for (let i = 0; i < grp.length; i++) for (let j = i + 1; j < grp.length; j++)
           md = Math.min(md, Math.hypot(v.sx(grp[i]) - v.sx(grp[j]), v.sy(grp[i]) - v.sy(grp[j])));
         const f = Math.max(1.6, Math.min(6, 26 / Math.max(md, 1)));
-        animateTo(zoomTarget(p[0], p[1], f));
+        const tg = zoomTarget(p[0], p[1], f);
+        if (S.selected != null) {
+          // 選んでいる星も画面に残るように寄せる
+          const s0 = d.S[S.selected], [ax, ay] = v.px(s0.x, s0.y);
+          const X = ax * tg.s + tg.tx, Y = -ay * tg.s + tg.ty, m = 30;
+          const tx2 = X < m ? m - X : X > v.w - m ? v.w - m - X : 0;
+          const ty2 = Y < m + 40 ? m + 40 - Y : Y > v.h - m ? v.h - m - Y : 0;
+          const px2 = p[0] + tx2, py2 = p[1] + ty2;
+          if (px2 > m && px2 < v.w - m && py2 > m && py2 < v.h - m) { tg.tx += tx2; tg.ty += ty2; }
+        }
+        animateTo(tg);
         if (!localStorage.getItem('oekaki:zoomtip')) { toast('星が近いので拡大しました。もう一度タップしてください'); localStorage.setItem('oekaki:zoomtip', '1'); }
         else toast('拡大しました', 1000);
       } else {
@@ -622,7 +632,7 @@ async function drawPage(id) {
   }, { passive: false });
 
   $del.onclick = () => {
-    if (!hiLine) return;
+    if (!hiLine || performance.now() - delShown < 300) return;
     const k = S.lines.findIndex(([x, y]) => lineKey(x, y) === lineKey(hiLine[0], hiLine[1]));
     if (k >= 0) {
       const [a, b] = S.lines[k];
