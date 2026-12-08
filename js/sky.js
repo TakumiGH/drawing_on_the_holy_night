@@ -234,7 +234,7 @@ export function render(ctx, d, v, o = {}) {
     const x = v.X(s.x), y = v.Y(s.y);
     if (x < -40 || y < -40 || x > W + 40 || y > H + 40) continue;
     const r = rad(s.mag);
-    const R = r * (s.mag < 1.5 ? 6.4 : 5.2);
+    const R = r * (s.mag < 1.5 ? 5.6 : 4.4);
     ctx.globalAlpha = s.ext ? 0.45 : Math.min(1, 0.55 + (6.2 - s.mag) * 0.14);
     ctx.drawImage(sprite(s.bv), x - R, y - R, R * 2, R * 2);
   }
