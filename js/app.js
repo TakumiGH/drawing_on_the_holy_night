@@ -1,4 +1,4 @@
-import { loadIndex, loadMyths, loadConst, View, render, starRadius, lineKey } from './sky.js';
+import { loadIndex, loadMyths, loadConst, View, render, renderLoupe, starRadius, lineKey } from './sky.js';
 
 const $app = document.getElementById('app');
 const $toast = document.getElementById('toast');
@@ -18,12 +18,20 @@ const ico = {
 
 // ---------- 状態 ----------
 const store = {
-  get(id) { try { return JSON.parse(localStorage.getItem('oekaki:v1:' + id)) || []; } catch { return []; } },
-  set(id, lines) { try { localStorage.setItem('oekaki:v1:' + id, JSON.stringify(lines)); } catch {} },
+  get(id) {
+    try {
+      const v = JSON.parse(localStorage.getItem('oekaki:v2:' + id));
+      if (v && Array.isArray(v.lines)) return { lines: v.lines, undo: Array.isArray(v.undo) ? v.undo : [], selected: null };
+    } catch {}
+    return { lines: [], undo: [], selected: null };
+  },
+  set(id, S) {
+    try { localStorage.setItem('oekaki:v2:' + id, JSON.stringify({ lines: S.lines, undo: S.undo.slice(-200) })); } catch {}
+  },
 };
 const sessions = new Map(); // id -> { lines, undo, selected }
 function session(id) {
-  if (!sessions.has(id)) sessions.set(id, { lines: store.get(id), undo: [], selected: null });
+  if (!sessions.has(id)) sessions.set(id, store.get(id));
   return sessions.get(id);
 }
 const getMode = () => sessionStorage.getItem('oekaki:mode') || 'pick';
@@ -47,6 +55,8 @@ async function randomPick(mode, avoid) {
 let cleanup = null;
 async function route() {
   if (cleanup) { cleanup(); cleanup = null; }
+  if (closeSheet) closeSheet(true);
+  document.querySelector('.confirm-wrap')?.remove();
   const h = location.hash.replace(/^#\/?/, '');
   const [page, arg] = h.split('/');
   document.body.dataset.page = page || 'home';
@@ -57,7 +67,7 @@ async function route() {
     if (page === 'draw') return drawPage(arg);
     if (page === 'guide') return guidePage(arg);
     if (page === 'compare') return comparePage(arg);
-    if (page === 'start') { setMode(arg); location.replace('#/draw/' + await randomPick(arg)); return; }
+    if (page === 'start') { if (!['12', '88'].includes(arg)) return location.replace('#/'); setMode(arg); location.replace('#/draw/' + await randomPick(arg)); return; }
   } catch (e) {
     console.error(e);
   }
@@ -149,7 +159,7 @@ async function listPage(mode) {
       <span class="bar-gap"></span>
     </header>
     <div class="list-tools">
-      <input type="search" class="search" placeholder="星座名・題材でさがす（例：はくちょう、狩人）" aria-label="星座をさがす">
+      <input type="search" class="search" placeholder="星座名や題材でさがす" aria-label="星座をさがす">
       <div class="chips" role="group" aria-label="しぼりこみ">
         <button class="chip on" data-f="all">すべて 88</button>
         <button class="chip" data-f="zod">黄道12星座</button>
@@ -237,7 +247,10 @@ async function guidePage(id) {
   cleanup = () => removeEventListener('resize', paint);
 }
 
+let closeSheet = null;
+window.addEventListener('popstate', () => { if (closeSheet) closeSheet(true); });
 function openSheet(html, title) {
+  if (closeSheet) closeSheet(true);
   const el = document.createElement('div');
   el.className = 'sheet-wrap';
   el.innerHTML = `
@@ -249,10 +262,49 @@ function openSheet(html, title) {
     </section>`;
   document.body.appendChild(el);
   requestAnimationFrame(() => el.classList.add('on'));
-  const close = () => { el.classList.remove('on'); setTimeout(() => el.remove(), 250); };
-  el.querySelector('.sheet-bg').onclick = close;
-  el.querySelector('.js-close').onclick = close;
+  history.pushState({ sheet: 1 }, '', location.href);
+  const close = fromHistory => {
+    if (closeSheet !== close) return;
+    closeSheet = null;
+    el.classList.remove('on'); setTimeout(() => el.remove(), 250);
+    if (!fromHistory && history.state?.sheet) history.back();
+  };
+  closeSheet = close;
+  el.querySelector('.sheet-bg').onclick = () => close();
+  el.querySelector('.js-close').onclick = () => close();
+  // 下へスワイプで閉じる
+  let y0 = null;
+  const sh = el.querySelector('.sheet'), body = el.querySelector('.sheet-body');
+  sh.addEventListener('touchstart', e => { y0 = body.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
+  sh.addEventListener('touchmove', e => { if (y0 != null) { const dy = Math.max(0, e.touches[0].clientY - y0); sh.style.transform = `translateY(${dy}px)`; } }, { passive: true });
+  sh.addEventListener('touchend', e => {
+    if (y0 == null) return;
+    const dy = e.changedTouches[0].clientY - y0; y0 = null; sh.style.transform = '';
+    if (dy > 90) close();
+  });
+  el.querySelector('.g-page a')?.addEventListener('click', ev => {
+    ev.preventDefault();
+    const href = ev.currentTarget.getAttribute('href');
+    closeSheet = null; el.remove();
+    location.replace(href); // シートの履歴を解説ページに置きかえる
+  });
   return close;
+}
+
+// ---------- 確認ダイアログ（アプリ内） ----------
+function confirmBox(msg, ok, cancel = 'やめる') {
+  return new Promise(res => {
+    const el = document.createElement('div');
+    el.className = 'confirm-wrap';
+    el.innerHTML = `<div class="confirm" role="alertdialog" aria-modal="true"><p>${esc(msg)}</p>
+      <div class="confirm-b"><button class="btn js-no">${esc(cancel)}</button><button class="btn danger js-yes">${esc(ok)}</button></div></div>`;
+    document.body.appendChild(el);
+    const done = v => { el.remove(); res(v); };
+    el.querySelector('.js-no').onclick = () => done(false);
+    el.querySelector('.js-yes').onclick = () => done(true);
+    el.onclick = e => { if (e.target === el) done(false); };
+    el.querySelector('.js-yes').focus();
+  });
 }
 
 // ---------- 描く画面 ----------
@@ -268,7 +320,8 @@ async function drawPage(id) {
       <a class="btn-ico" href="${mode === 'pick' ? '#/list/pick' : '#/'}" aria-label="もどる">${ico.back}</a>
       <div class="topic">
         <small>${esc(MODE_LABEL[mode] || '')} ・ お題</small>
-        <h1>${esc(c.ja)}<span class="topic-sub">${esc(m.subject || '')}を描こう</span></h1>
+        <h1>${esc(c.ja)}</h1>
+        <p class="topic-sub">${esc(m.subject || '')}を描こう</p>
       </div>
       ${mode !== 'pick' ? `<button class="btn-ico js-skip" aria-label="別のお題にする">${ico.dice}</button>` : '<span class="bar-gap"></span>'}
     </header>
@@ -279,7 +332,9 @@ async function drawPage(id) {
         <button class="btn-ico small js-fit" aria-label="全体を表示">${ico.fit}</button>
       </div>
       <div class="stage-status"><span class="js-count"></span></div>
-      <div class="coach" role="note">星をタップして、次の星をタップすると線がつながります。<br>2本指で拡大・移動できます。</div>
+      <div class="compass" aria-hidden="true" style="transform: rotate(${(-d.rot * 180 / Math.PI).toFixed(1)}deg)"><span>N</span></div>
+      <button class="line-del" hidden>この線を消す</button>
+      <div class="coach" role="note">星をタップ → 次の星をタップで線がつながります。<br>黄色い輪の星から指をすべらせても引けます。2本指で拡大・移動。</div>
     </div>
     <nav class="dock" aria-label="描く操作">
       <button class="dock-b js-undo">${ico.undo}<span>1つ戻す</span></button>
@@ -294,14 +349,16 @@ async function drawPage(id) {
   const $count = $app.querySelector('.js-count');
   const $undo = $app.querySelector('.js-undo'), $clear = $app.querySelector('.js-clear'), $done = $app.querySelector('.js-done');
   const $coach = $app.querySelector('.coach');
+  const $del = $app.querySelector('.line-del');
   if (S.lines.length || localStorage.getItem('oekaki:coached')) $coach.remove();
-  else setTimeout(() => $coach.classList.add('fade'), 7000);
-  let v, dpr = 1, raf = 0;
-  let candidate = null, band = null;
+  else setTimeout(() => $coach.classList.add('fade'), 9000);
+  const dismissCoach = () => { if ($coach.isConnected) { $coach.classList.add('fade'); setTimeout(() => $coach.remove(), 600); localStorage.setItem('oekaki:coached', '1'); } };
+  let v, dpr = 1, raf = 0, anim = 0;
+  let candidate = null, band = null, loupe = null, hiLine = null;
 
   const keys = () => new Set(S.lines.map(([a, b]) => lineKey(a, b)));
   const sync = () => {
-    store.set(id, S.lines);
+    store.set(id, S);
     $undo.disabled = S.undo.length === 0;
     $clear.disabled = S.lines.length === 0;
     $done.disabled = S.lines.length === 0;
@@ -310,74 +367,131 @@ async function drawPage(id) {
   const paint = () => {
     raf = 0;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    render(ctx, d, v, { lines: S.lines, selected: S.selected, candidate, band, labels: labelsOn() });
+    const o = { lines: S.lines, selected: S.selected, candidate, band, hiLine, labels: labelsOn() };
+    render(ctx, d, v, o);
+    if (loupe) {
+      const R = 58;
+      let cx = loupe[0], cy = loupe[1] - 96;
+      if (cy < R + 6) cy = loupe[1] + 96;
+      cx = Math.max(R + 6, Math.min(v.w - R - 6, cx));
+      renderLoupe(ctx, d, v, loupe[0], loupe[1], o, cx, cy, R, Math.max(2.2, 3.2 / Math.sqrt(v.zoom)));
+    }
+    if (hiLine) placeDel(); else $del.hidden = true;
   };
   const req = () => { if (!raf) raf = requestAnimationFrame(paint); };
   const resize = () => {
     const r = cv.getBoundingClientRect();
     dpr = Math.min(3, devicePixelRatio || 1);
     cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
-    const pad = { t: 46, r: 18, b: 40, l: 18 };
+    const pad = { t: 50, r: 16, b: 22, l: 16 };
     if (!v) v = new View(d, r.width, r.height, pad); else v.resize(r.width, r.height, pad);
     paint();
   };
 
-  // --- 操作 ---
-  const HIT = 26; // 指で選べる半径（CSS px）
+  // --- なめらかな動き ---
+  const stopAnim = () => { cancelAnimationFrame(anim); anim = 0; };
+  function animateTo(target, ms = 280) {
+    stopAnim();
+    const from = { s: v.s, tx: v.tx, ty: v.ty }, t0 = performance.now();
+    const step = t => {
+      const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+      v.s = from.s + (target.s - from.s) * e;
+      v.tx = from.tx + (target.tx - from.tx) * e;
+      v.ty = from.ty + (target.ty - from.ty) * e;
+      paint();
+      anim = k < 1 ? requestAnimationFrame(step) : 0;
+    };
+    anim = requestAnimationFrame(step);
+  }
+  function zoomTarget(px, py, f) {
+    const ns = Math.max(v.fit * 0.9, Math.min(v.fit * 12, v.s * f)), k = ns / v.s;
+    const save = { s: v.s, tx: v.tx, ty: v.ty };
+    v.tx = px - (px - v.tx) * k; v.ty = py - (py - v.ty) * k; v.s = ns; v.clamp();
+    const t = { s: v.s, tx: v.tx, ty: v.ty };
+    Object.assign(v, save);
+    return t;
+  }
+  function fling(vx, vy) {
+    stopAnim();
+    let last = performance.now();
+    const step = t => {
+      const dt = Math.min(40, t - last); last = t;
+      const hit = v.pan(vx * dt, vy * dt);
+      const f = Math.pow(0.9945, dt);
+      vx *= hit ? 0.5 : f; vy *= hit ? 0.5 : f;
+      paint();
+      anim = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(step) : 0;
+    };
+    anim = requestAnimationFrame(step);
+  }
+
+  // --- 当たり判定 ---
+  const HIT = 24; // 指で選べる半径（CSS px）
   const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  function nearest(px, py, except) {
-    let best = null, bd = Infinity;
+  function near2(px, py, except) {
+    let a = null, da = Infinity, db = Infinity;
     for (const s of d.inS) {
       if (s.i === except) continue;
-      const dx = v.X(s.x) - px, dy = v.Y(s.y) - py;
-      // 明るい星ほど少しだけ選ばれやすくする
-      const dist = Math.hypot(dx, dy) - Math.max(0, 2.5 - s.mag) * 1.5;
-      if (dist < bd) { bd = dist; best = s.i; }
+      const dist = Math.hypot(v.sx(s) - px, v.sy(s) - py);
+      if (dist < da) { db = da; da = dist; a = s.i; } else if (dist < db) db = dist;
     }
-    const hit = Math.max(HIT, 12 * Math.sqrt(v.zoom));
-    return bd <= hit ? best : null;
+    return { i: da <= HIT ? a : null, d1: da, d2: db };
   }
+  const nearest = (px, py, except) => near2(px, py, except).i;
+  const dense = (px, py) => d.inS.reduce((n, s) => n + (Math.hypot(v.sx(s) - px, v.sy(s) - py) < 18 ? 1 : 0), 0) >= 2;
   function lineAt(px, py) {
-    let best = -1, bd = 12;
+    let best = -1, bd = 9;
     S.lines.forEach(([a, b], k) => {
       const A = d.S[a], B = d.S[b];
-      const x1 = v.X(A.x), y1 = v.Y(A.y), x2 = v.X(B.x), y2 = v.Y(B.y);
+      const x1 = v.sx(A), y1 = v.sy(A), x2 = v.sx(B), y2 = v.sy(B);
       const L2 = (x2 - x1) ** 2 + (y2 - y1) ** 2;
-      let t = ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / L2;
-      if (t < 0.12 || t > 0.88) return;
+      const t = ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / L2;
+      if (t < 0.15 || t > 0.85) return;
       const dd = Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1)));
       if (dd < bd) { bd = dd; best = k; }
     });
     return best;
   }
+  function placeDel() {
+    const [a, b] = hiLine, A = d.S[a], B = d.S[b];
+    const mx = (v.sx(A) + v.sx(B)) / 2, my = (v.sy(A) + v.sy(B)) / 2;
+    $del.hidden = false;
+    const w = $del.offsetWidth || 120;
+    $del.style.left = Math.max(8, Math.min(v.w - w - 8, mx - w / 2)) + 'px';
+    $del.style.top = Math.max(8, Math.min(v.h - 52, my - 62)) + 'px';
+  }
   const buzz = () => navigator.vibrate?.(8);
   function addLine(a, b) {
-    if (a === b) return false;
-    if (keys().has(lineKey(a, b))) return false;
+    if (a === b || keys().has(lineKey(a, b))) return false;
     S.lines.push([a, b]);
     S.undo.push({ t: 'add', a, b, sel: a });
     buzz();
-    if ($coach.isConnected) { $coach.remove(); localStorage.setItem('oekaki:coached', '1'); }
+    dismissCoach();
     return true;
   }
-  function select(i) { S.selected = i; }
 
+  // --- ポインター操作 ---
   const ptrs = new Map();
-  let g = null; // ジェスチャー
+  let g = null, lastTap = null, moves = [];
   cv.addEventListener('pointerdown', e => {
     cv.setPointerCapture(e.pointerId);
+    stopAnim();
     const p = pos(e);
     ptrs.set(e.pointerId, p);
     if (ptrs.size === 2) {
       const [a, b] = [...ptrs.values()];
       g = { type: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]), mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 };
-      candidate = null; band = null; req();
+      candidate = null; band = null; loupe = null; req();
       return;
     }
     if (ptrs.size > 2) return;
     const star = nearest(p[0], p[1]);
-    g = { type: 'tap', x0: p[0], y0: p[1], star, moved: false };
-    candidate = star; req();
+    const onSel = S.selected != null && Math.hypot(v.sx(d.S[S.selected]) - p[0], v.sy(d.S[S.selected]) - p[1]) <= HIT;
+    g = { type: 'tap', x0: p[0], y0: p[1], star, onSel, t0: performance.now() };
+    moves = [[p[0], p[1], performance.now()]];
+    candidate = star;
+    loupe = dense(p[0], p[1]) ? p : null;
+    req();
   });
   cv.addEventListener('pointermove', e => {
     if (!ptrs.has(e.pointerId) || !g) return;
@@ -389,58 +503,74 @@ async function drawPage(id) {
       const dd = Math.hypot(a[0] - b[0], a[1] - b[1]);
       const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
       v.pan(mx - g.mx, my - g.my);
-      v.zoomAt(mx, my, dd / g.d);
+      if (g.d > 0) v.zoomAt(mx, my, dd / g.d);
       g.d = dd; g.mx = mx; g.my = my;
       req();
       return;
     }
+    if (g.type === 'none') return;
+    moves.push([p[0], p[1], performance.now()]);
+    if (moves.length > 6) moves.shift();
     if (g.type === 'pan') { v.pan(p[0] - prev[0], p[1] - prev[1]); req(); return; }
-    if (g.type === 'tap' || g.type === 'drag') {
-      const moved = Math.hypot(p[0] - g.x0, p[1] - g.y0) > 12;
-      if (g.type === 'tap' && moved) {
-        if (g.star != null) g.type = 'drag';
-        else { g.type = 'pan'; candidate = null; req(); return; }
-      }
-      if (g.type === 'drag') {
-        candidate = nearest(p[0], p[1], g.star);
-        const s = d.S[g.star];
-        const t = candidate != null ? d.S[candidate] : null;
-        band = [v.X(s.x), v.Y(s.y), t ? v.X(t.x) : p[0], t ? v.Y(t.y) : p[1]];
-        req();
-      } else {
-        // 指の位置に合わせて候補の星を更新（離した位置で決まる）
-        candidate = nearest(p[0], p[1]);
-        g.star = candidate;
-        req();
-      }
+    const moved = Math.hypot(p[0] - g.x0, p[1] - g.y0) > 10;
+    if (g.type === 'tap' && moved) {
+      // 黄色い輪（選択中）の星から動かしたときだけ線を引く。それ以外は画面を動かす
+      if (g.onSel) { g.type = 'drag'; g.star = S.selected; }
+      else { g.type = 'pan'; candidate = null; loupe = null; req(); return; }
     }
+    if (g.type === 'drag') {
+      candidate = nearest(p[0], p[1], g.star);
+      const s = d.S[g.star], t = candidate != null ? d.S[candidate] : null;
+      band = [v.sx(s), v.sy(s), t ? v.sx(t) : p[0], t ? v.sy(t) : p[1]];
+      loupe = dense(p[0], p[1]) ? p : null;
+    } else {
+      candidate = nearest(p[0], p[1]);
+      if (loupe) loupe = p;
+    }
+    req();
   });
   const end = e => {
     if (!ptrs.has(e.pointerId)) return;
     const p = pos(e);
     ptrs.delete(e.pointerId);
     if (!g) return;
-    if (g.type === 'pinch') { if (ptrs.size === 0) g = null; else g = { type: 'none' }; return; }
+    const type = g.type;
+    if (type === 'pinch') { g = ptrs.size ? { type: 'none' } : null; return; }
+    if (type === 'none') { if (!ptrs.size) g = null; return; }
+    loupe = null;
     if (e.type === 'pointercancel') { g = null; candidate = null; band = null; req(); return; }
-    if (g.type === 'drag') {
+    if (type === 'pan') {
+      const a = moves[0], b = moves[moves.length - 1];
+      const dt = b[2] - a[2];
+      if (dt > 0 && performance.now() - b[2] < 80) fling((b[0] - a[0]) / dt, (b[1] - a[1]) / dt);
+    } else if (type === 'drag') {
       const t = nearest(p[0], p[1], g.star);
-      if (t != null) { addLine(g.star, t); select(t); }
-      else select(g.star);
-    } else if (g.type === 'tap') {
-      const star = nearest(p[0], p[1]);
-      if (star != null) {
-        if (S.selected == null) select(star);
-        else if (S.selected === star) select(null);
-        else { const ok = addLine(S.selected, star); select(star); if (!ok) buzz(); }
+      if (t != null) { addLine(g.star, t); S.selected = t; }
+    } else if (type === 'tap') {
+      const n = near2(p[0], p[1]);
+      const now = performance.now();
+      const wasLoupe = g.t0 && now - g.t0 > 250; // 指を置いて拡大鏡で確かめた場合はそのまま決める
+      if (n.i != null && !wasLoupe && n.d1 > 4 && n.d2 - n.d1 < 5 && v.zoom < 8) {
+        // 近くに星が集まっていて、どちらを狙ったか分からない → 拡大する
+        animateTo(zoomTarget(p[0], p[1], 2.4));
+        toast('星が近いので拡大しました');
+      } else if (n.i != null) {
+        hiLine = null;
+        const star = n.i;
+        if (S.selected == null) S.selected = star;
+        else if (S.selected === star) S.selected = null;
+        else { addLine(S.selected, star); S.selected = star; }
       } else {
         const k = lineAt(p[0], p[1]);
         if (k >= 0) {
-          const [a, b] = S.lines[k];
-          S.lines.splice(k, 1);
-          S.undo.push({ t: 'del', a, b, k });
-          toast('線を1本消しました（「1つ戻す」で元にもどせます）');
-          buzz();
-        } else select(null);
+          hiLine = S.lines[k];
+          S.selected = null;
+        } else {
+          const dbl = lastTap && now - lastTap[2] < 320 && Math.hypot(p[0] - lastTap[0], p[1] - lastTap[1]) < 30;
+          if (dbl) { animateTo(zoomTarget(p[0], p[1], 2)); lastTap = null; }
+          else lastTap = [p[0], p[1], now];
+          S.selected = null; hiLine = null;
+        }
       }
     }
     g = null; candidate = null; band = null;
@@ -450,38 +580,50 @@ async function drawPage(id) {
   cv.addEventListener('pointercancel', end);
   cv.addEventListener('wheel', e => {
     e.preventDefault();
+    stopAnim();
     const [x, y] = pos(e);
     v.zoomAt(x, y, Math.exp(-e.deltaY * 0.0015));
     req();
   }, { passive: false });
 
+  $del.onclick = () => {
+    if (!hiLine) return;
+    const k = S.lines.findIndex(([x, y]) => lineKey(x, y) === lineKey(hiLine[0], hiLine[1]));
+    if (k >= 0) {
+      const [a, b] = S.lines[k];
+      S.lines.splice(k, 1);
+      S.undo.push({ t: 'del', a, b, k });
+      buzz();
+    }
+    hiLine = null; sync(); req();
+  };
   $undo.onclick = () => {
     const a = S.undo.pop(); if (!a) return;
+    hiLine = null;
     if (a.t === 'add') {
       const k = S.lines.findIndex(([x, y]) => lineKey(x, y) === lineKey(a.a, a.b));
       if (k >= 0) S.lines.splice(k, 1);
       S.selected = a.sel;
     } else if (a.t === 'del') {
-      S.lines.splice(a.k, 0, [a.a, a.b]);
+      S.lines.splice(Math.min(a.k, S.lines.length), 0, [a.a, a.b]);
     } else if (a.t === 'clear') {
       S.lines = a.lines.slice();
       S.selected = null;
     }
     sync(); req();
   };
-  $clear.onclick = () => {
+  $clear.onclick = async () => {
     if (!S.lines.length) return;
+    if (!await confirmBox(`線を${S.lines.length}本とも消しますか？（「1つ戻す」で元にもどせます）`, '全部消す')) return;
     S.undo.push({ t: 'clear', lines: S.lines.slice() });
-    S.lines = []; S.selected = null;
-    toast('全部消しました（「1つ戻す」で元にもどせます）');
+    S.lines = []; S.selected = null; hiLine = null;
     sync(); req();
   };
   $app.querySelector('.js-hint').onclick = () => {
-    const close = openSheet(guideHTML(c, m, d) + `<p class="g-page"><a href="#/guide/${id}">解説ページで読む →</a></p>`, `${c.ja}のヒント`);
-    document.querySelector('.g-page a').addEventListener('click', () => close());
+    openSheet(guideHTML(c, m, d) + `<p class="g-page"><a href="#/guide/${id}">解説ページで読む →</a></p>`, `${c.ja}のヒント`);
   };
   $done.onclick = () => { if (S.lines.length) location.hash = '#/compare/' + id; };
-  $app.querySelector('.js-fit').onclick = () => { v.reset(); req(); };
+  $app.querySelector('.js-fit').onclick = () => animateTo(v.home());
   const $lab = $app.querySelector('.js-labels');
   $lab.onclick = () => {
     const on = !labelsOn();
@@ -495,7 +637,7 @@ async function drawPage(id) {
   const ro = new ResizeObserver(resize);
   ro.observe(cv);
   sync();
-  cleanup = () => { ro.disconnect(); cancelAnimationFrame(raf); };
+  cleanup = () => { ro.disconnect(); cancelAnimationFrame(raf); stopAnim(); };
 }
 
 // ---------- 見比べ ----------
@@ -507,11 +649,8 @@ async function comparePage(id) {
   const mode = getMode();
   const mine = new Set(S.lines.map(([a, b]) => lineKey(a, b)));
   const common = d.lines.filter(([a, b]) => mine.has(lineKey(a, b))).length;
-  const asp = (d.bbox[2] - d.bbox[0]) / (d.bbox[3] - d.bbox[1]);
-  const wide = asp > 1.25;
-  const paneAsp = wide ? Math.min(2, Math.max(1.25, asp)) : Math.min(1.1, Math.max(0.62, asp));
   $app.innerHTML = `
-  <section class="page compare">
+  <section class="compare">
     <header class="bar">
       <a class="btn-ico" href="#/draw/${id}" aria-label="描く画面へもどる">${ico.back}</a>
       <h1>${esc(c.ja)}を見比べる</h1>
@@ -521,36 +660,43 @@ async function comparePage(id) {
       <button role="tab" class="on" data-v="side" aria-selected="true">並べる</button>
       <button role="tab" data-v="over" aria-selected="false">重ねる</button>
     </div>
-    <div class="cmp ${wide ? 'stack' : 'row'}" style="--asp:${paneAsp.toFixed(3)}">
+    <div class="cmp">
       <figure class="pane"><canvas class="c-mine"></canvas><figcaption><i class="sw mine"></i>あなたの絵</figcaption></figure>
       <figure class="pane"><canvas class="c-iau"></canvas><figcaption><i class="sw iau"></i>IAU推奨星座線</figcaption></figure>
       <figure class="pane over" hidden><canvas class="c-over"></canvas><figcaption><span><i class="sw mine"></i>あなたの絵</span><span><i class="sw iau"></i>IAU推奨星座線</span></figcaption></figure>
     </div>
-    <dl class="stats">
-      <div><dt>あなたの線</dt><dd>${S.lines.length}本</dd></div>
-      <div><dt>IAU推奨星座線</dt><dd>${d.lines.length}本</dd></div>
-      <div><dt>同じ星どうしを結んだ線</dt><dd>${common}本</dd></div>
-    </dl>
-    <p class="cmp-note">星座線の引き方は一通りではありません。IAU推奨星座線も描き方のひとつです。${esc(m.subject || '')}らしさが伝わるのはどちらでしょう？</p>
+    <p class="stats">あなたの線 <b>${S.lines.length}</b>本 ・ IAU推奨星座線 <b>${d.lines.length}</b>本 ・ 同じ線 <b>${common}</b>本</p>
+    <p class="cmp-note">星座線の引き方は一通りではありません。${esc(m.subject || '')}らしく見えるのはどちら？</p>
     <div class="cmp-actions">
       <a class="btn" href="#/draw/${id}">描きなおす</a>
       ${mode === 'pick' ? '<a class="btn primary" href="#/list/pick">ほかの星座へ</a>' : `<button class="btn primary js-next">次のお題へ</button>`}
     </div>
   </section>`;
+  const $cmp = $app.querySelector('.cmp');
   const panes = [
     [$app.querySelector('.c-mine'), { lines: S.lines }],
     [$app.querySelector('.c-iau'), { lines: d.lines, lineColor: 'rgba(255,196,110,0.95)', showExt: true }],
     [$app.querySelector('.c-over'), { lines2: d.lines, line2Color: 'rgba(255,196,110,0.8)', line2Width: 4, lines: S.lines, lineWidth: 2, showExt: true }],
   ];
+  const layout = () => {
+    // 2枚が1画面に収まるよう、星座の形に合わせて横並びか縦並びかを決める
+    const r = $cmp.getBoundingClientRect();
+    const [x0, y0, x1, y1] = new View(d, 100, 100).box;
+    const asp = (x1 - x0) / (y1 - y0);
+    const side = Math.min((r.width - 10) / 2 / asp, r.height - 34) * asp; // 横並びのときの図の幅
+    const stack = Math.min(r.width / asp, (r.height - 10) / 2 - 34) * asp;
+    $cmp.classList.toggle('stack', stack > side * 1.15);
+  };
   const paint = () => {
+    layout();
     for (const [cv, o] of panes) {
       const r = cv.getBoundingClientRect();
-      if (!r.width) continue;
+      if (!r.width || !r.height) continue;
       const dpr = Math.min(3, devicePixelRatio || 1);
       cv.width = r.width * dpr; cv.height = r.height * dpr;
       const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
       const v = new View(d, r.width, r.height, { t: 10, r: 10, b: 10, l: 10 });
-      render(ctx, d, v, { ...o, starScale: Math.min(1, 0.45 + v.fit / 40) });
+      render(ctx, d, v, { ...o, starScale: Math.min(1, 0.5 + v.fit / 40) });
     }
   };
   $app.querySelector('.seg').addEventListener('click', e => {
@@ -558,14 +704,14 @@ async function comparePage(id) {
     $app.querySelectorAll('.seg button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); });
     const over = b.dataset.v === 'over';
     $app.querySelectorAll('.pane').forEach(p => (p.hidden = p.classList.contains('over') ? !over : over));
-    $app.querySelector('.cmp').classList.toggle('is-over', over);
+    $cmp.classList.toggle('is-over', over);
     paint();
   });
   const $next = $app.querySelector('.js-next');
   if ($next) $next.onclick = async () => (location.hash = '#/draw/' + await randomPick(mode, id));
-  requestAnimationFrame(paint);
-  addEventListener('resize', paint);
-  cleanup = () => removeEventListener('resize', paint);
+  const ro = new ResizeObserver(() => requestAnimationFrame(paint));
+  ro.observe($cmp);
+  cleanup = () => ro.disconnect();
 }
 
 route();

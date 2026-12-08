@@ -18,4 +18,6 @@ python3 -m http.server 8080
 [d3-celestial](https://github.com/ofrohn/d3-celestial)（BSD-3-Clause、`data/LICENSE-d3-celestial.txt`）
 - 星座境界: Davenhall & Leggett (1989), VizieR VI/49
 - 恒星: XHIP, VizieR V/137D
-- 星座線・星名・天の川: d3-celestial 同梱データ
+- IAU推奨星座線: d3-celestial の `constellations.lines.json`（IAU の星座図をもとにした線。作者による一部修正あり）。6等より暗い時期がある線の端の星（くじら座のミラ）は見比べ画面にだけ表示
+- 星名・天の川: d3-celestial 同梱データ
+- 境界は B1875 の等赤経・等赤緯の線として分割してから J2000 に戻しています。0.6分角以内の重星は1点にまとめています

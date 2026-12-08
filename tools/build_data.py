@@ -6,7 +6,28 @@ bounds, stars, lines, cons, names = L('constellations.bounds.json'), L('stars.6.
 R = math.pi / 180
 def vec(ra, de):
     return (math.cos(de*R)*math.cos(ra*R), math.cos(de*R)*math.sin(ra*R), math.sin(de*R))
-def densify(ring, step=0.25):
+# IAU境界は B1875 の等赤経・等赤緯の線。B1875 に戻して分割し、J2000 に戻す
+_T = (2405889.258550475 - 2451545.0) / 36525.0
+_zeta = (2306.2181*_T + 0.30188*_T*_T + 0.017998*_T**3) / 3600 * R
+_z = (2306.2181*_T + 1.09468*_T*_T + 0.018203*_T**3) / 3600 * R
+_th = (2004.3109*_T - 0.42665*_T*_T - 0.041833*_T**3) / 3600 * R
+_cz, _sz, _cZ, _sZ, _ct, _st = math.cos(_zeta), math.sin(_zeta), math.cos(_z), math.sin(_z), math.cos(_th), math.sin(_th)
+PREC = [[_cZ*_ct*_cz - _sZ*_sz, -_cZ*_ct*_sz - _sZ*_cz, -_cZ*_st], [_sZ*_ct*_cz + _cZ*_sz, -_sZ*_ct*_sz + _cZ*_cz, -_sZ*_st], [_st*_cz, -_st*_sz, _ct]]
+def _rot(M, ra, de, inv=False):
+    v = vec(ra, de)
+    w = [sum((M[j][i] if inv else M[i][j]) * v[j] for j in range(3)) for i in range(3)]
+    return (math.atan2(w[1], w[0]) / R) % 360, math.asin(max(-1, min(1, w[2]))) / R
+def densify(ring, step=0.1):
+    b = [_rot(PREC, a, d) for a, d in ring]
+    out = []
+    for i in range(len(b) - 1):
+        (a1, d1), (a2, d2) = b[i], b[i+1]
+        da = ((a2 - a1 + 540) % 360) - 180
+        n = max(1, int(math.ceil(max(abs(da) * math.cos(max(abs(d1), abs(d2)) * R), abs(d2 - d1)) / step)))
+        for k in range(n):
+            t = k / n; out.append(_rot(PREC, a1 + da * t, d1 + (d2 - d1) * t, inv=True))
+    return out
+def densify_old(ring, step=0.25):
     out = []
     for i in range(len(ring) - 1):
         (a1, d1), (a2, d2) = ring[i], ring[i+1]
@@ -39,6 +60,18 @@ for f in stars['features']:
     except ValueError: bv = 0.6
     allstars.append(dict(id=f['id'], ra=ra, de=de, mag=p['mag'], bv=round(bv, 2), v=vec(ra, de),
         ja=nm.get('ja', ''), name=nm.get('name', ''), desig=nm.get('desig', '') or nm.get('bayer', '') or (nm.get('flam') or '')))
+# ほぼ同じ位置（0.6分角以内）の重星は1つの点にまとめる（明るさは合成）
+allstars.sort(key=lambda t: t['mag'])
+kept = []
+for st in allstars:
+    for k in kept:
+        if abs(k['de'] - st['de']) < 0.02 and sum(a*b for a, b in zip(k['v'], st['v'])) > math.cos(0.01 * R):
+            k['mag'] = round(-2.5 * math.log10(10 ** (-0.4 * k['mag']) + 10 ** (-0.4 * st['mag'])), 2)
+            break
+    else:
+        kept.append(st)
+print('merged', len(allstars) - len(kept), file=sys.stderr)
+allstars = kept
 meta = {f['id']: f['properties'] for f in cons['features']}
 rings = {}
 for f in bounds['features']:
@@ -82,7 +115,10 @@ for cid, rs in sorted(rings.items()):
         for ra, de in strip:
             s = find(ra, de)
             if s is None:
-                miss += 1; prev = None; continue
+                # 6等より暗い時期がある星（くじら座のミラなど）。見比べ用にだけ置く
+                miss += 1
+                s = dict(id=f'v{ra:.3f},{de:.3f}', ra=ra, de=de, mag=6.4, bv=1.5, v=vec(ra, de), ja='', name='', desig='')
+                if abs(ra % 360 - 34.837) < 0.05: s['ja'] = 'ミラ'
             if s['id'] not in sid:
                 p = P(s['ra'], s['de'])
                 sid[s['id']] = len(out_stars); out_stars.append([p[0], p[1], s['mag'], s['bv'], s['ja'] or s['name'], s['desig'], 1])
@@ -109,10 +145,10 @@ for f in mw['features']:
     levels.append([Path(r) for r in rs])
 for cid in sorted(rings):
     fn = f'{OUT}/c/{cid}.json'; d = json.load(open(fn, encoding='utf-8'))
-    x0, y0, x1, y1 = d['bbox']; pad = 0.08 * max(x1 - x0, y1 - y0)
+    x0, y0, x1, y1 = d['bbox']; pad = 0.6 * max(x1 - x0, y1 - y0)
     x0 -= pad; y0 -= pad; x1 += pad; y1 += pad
-    W = 72; H = max(8, int(round(W * (y1 - y0) / (x1 - x0))))
-    if H > 72: H = 72; W = max(8, int(round(H * (x1 - x0) / (y1 - y0))))
+    W = 96; H = max(8, int(round(W * (y1 - y0) / (x1 - x0))))
+    if H > 96: H = 96; W = max(8, int(round(H * (x1 - x0) / (y1 - y0))))
     gx, gy = np.meshgrid(np.linspace(x0, x1, W), np.linspace(y1, y0, H))
     X = -gx.ravel() * R; Y = gy.ravel() * R
     rho = np.hypot(X, Y) + 1e-12; c = 2 * np.arctan(rho / 2)
