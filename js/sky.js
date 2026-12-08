@@ -1,5 +1,6 @@
 // 星空の描画（キャンバス）。座標は星座ごとの立体射影（度単位、x は東が左、y は北が上）
 const cache = new Map();
+const mwKeep = [];
 let indexPromise, mythPromise;
 
 export function loadIndex() {
@@ -47,7 +48,6 @@ function prep(d) {
     if (f > bf * 1.02 || (Math.abs(f - bf) < bf * 0.02 && Math.abs(th) < Math.abs(best))) { bf = f; best = th; }
   }
   d.rot = bf > f0 * 1.25 ? best : 0;
-  d.mwImg = milkyWay(d);
   return d;
 }
 
@@ -268,7 +268,12 @@ export function render(ctx, d, v, o = {}) {
     ctx.fillStyle = g2;
     ctx.fillRect(0, 0, W, H);
   }
-  // 天の川
+  // 天の川（画像は直近の数星座ぶんだけ持つ）
+  if (!d.mwImg) {
+    d.mwImg = milkyWay(d);
+    mwKeep.push(d);
+    while (mwKeep.length > 8) mwKeep.shift().mwImg = null;
+  }
   const [mx0, my0, mx1, my1] = d.mw.box;
   ctx.save();
   ctx.translate(v.tx, v.ty);
@@ -373,7 +378,7 @@ export function render(ctx, d, v, o = {}) {
     const pts = d.inS.map(s => [v.sx(s), v.sy(s), s.i, s.mag]);
     const boxes = (o.avoid || []).slice();
     const named = d.inS.filter(s => s.name);
-    const top3 = new Set(named.slice(0, 3).map(s => s.i)); // inS は明るい順
+    const top3 = new Set(named.filter(s => /[^\x00-\x7f]/.test(s.name)).slice(0, 3).map(s => s.i)); // inS は明るい順
     for (const s of named) {
       const pri = s.mag < 1.5 || (top3.has(s.i) && s.mag < 3.5);
       if (!pri && (s.mag > lim || (/^[A-Za-z]/.test(s.name) && s.mag > 1.6))) continue;
@@ -382,13 +387,13 @@ export function render(ctx, d, v, o = {}) {
       const spots = [[sx + off, sy - 1], [sx - off - w, sy - 1], [sx - w / 2, sy - off - 7], [sx - w / 2, sy + off + 7],
         [sx + off + 2, sy - off - 6], [sx - off - w - 2, sy - off - 6], [sx + off + 2, sy + off + 6], [sx - off - w - 2, sy + off + 6]];
       // 重要な星は、暗い星（5等より暗い）とは重なってもよい
-      for (const strict of pri ? [true, false] : [true]) {
+      for (const strict of pri ? [true, false, null] : [true]) {
         let done = false;
         for (const [bx, by] of spots) {
           const b = [bx - 2, by - 7, bx + w + 2, by + 7];
           if (b[0] < 2 || b[2] > W - 2 || b[1] < 2 || b[3] > H - 2) continue;
           if (boxes.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) continue;
-          if (pts.some(([x, y, i, m]) => i !== s.i && (strict || m < 5) && x > b[0] - 2 && x < b[2] + 2 && y > b[1] - 2 && y < b[3] + 2)) continue;
+          if (strict !== null && pts.some(([x, y, i, m]) => i !== s.i && (strict || m < 5) && x > b[0] - 2 && x < b[2] + 2 && y > b[1] - 2 && y < b[3] + 2)) continue;
           boxes.push(b); ctx.fillText(s.name, bx, by); done = true; break;
         }
         if (done) break;

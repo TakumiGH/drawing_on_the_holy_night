@@ -505,7 +505,14 @@ async function drawPage(id) {
     g = { type: 'tap', x0: p[0], y0: p[1], star, onSel, t0: performance.now() };
     moves = [[p[0], p[1], performance.now()]];
     candidate = star;
-    loupe = dense(p[0], p[1]) ? p : null;
+    loupe = null;
+    if (dense(p[0], p[1])) {
+      // ふつうの速いタップでちらつかないよう、少し置いてから拡大鏡を出す
+      const gg = g;
+      setTimeout(() => {
+        if (g === gg && g.type === 'tap' && !g.early && !g.slide) { loupe = [g.x0, g.y0]; g.loupeT = performance.now(); req(); }
+      }, 150);
+    }
     req();
   });
   cv.addEventListener('pointermove', e => {
@@ -580,7 +587,7 @@ async function drawPage(id) {
       if (star != null) tapStar(star);
     } else if (type === 'tap') {
       const now = performance.now();
-      const held = now - g.t0 > 250 && g.star != null; // （拡大鏡なしで長押し）
+      const held = !!hadLoupe && g.loupeT && now - g.loupeT >= 400; // 拡大鏡で候補を確かめてから離した
       const near = d.inS.map(s => [Math.hypot(v.sx(s) - p[0], v.sy(s) - p[1]), s.i]).filter(x => x[0] <= HIT).sort((x, y) => x[0] - y[0]);
       const k = lineAt(p[0], p[1]);
       const lineD = k >= 0 ? lineDist(k, p[0], p[1]) : Infinity;
