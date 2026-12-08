@@ -65,7 +65,7 @@ allstars.sort(key=lambda t: t['mag'])
 kept = []
 for st in allstars:
     for k in kept:
-        if abs(k['de'] - st['de']) < 0.02 and sum(a*b for a, b in zip(k['v'], st['v'])) > math.cos(0.01 * R):
+        if abs(k['de'] - st['de']) < 0.03 and sum(a*b for a, b in zip(k['v'], st['v'])) > math.cos(0.0125 * R):
             k['mag'] = round(-2.5 * math.log10(10 ** (-0.4 * k['mag']) + 10 ** (-0.4 * st['mag'])), 2)
             break
     else:
@@ -79,7 +79,9 @@ for f in bounds['features']:
 lineby = {}
 for f in lines['features']: lineby.setdefault(f['id'], []).extend(f['geometry']['coordinates'])
 ZOD = ['Ari','Tau','Gem','Cnc','Leo','Vir','Lib','Sco','Sgr','Cap','Aqr','Psc']
-index = []
+# 1周目: 各星座の投影と、空域に入る星
+G = {}
+owner = {}
 for cid, rs in sorted(rings.items()):
     dense = [densify(r) for r in rs]
     sx = sy = sz = 0
@@ -90,13 +92,36 @@ for cid, rs in sorted(rings.items()):
     P = proj(ra0, de0)
     polys = [[P(ra, de) for ra, de in d] for d in dense]
     cv = vec(ra0, de0)
-    # max angular radius of boundary
     rad = max(math.acos(max(-1, min(1, sum(a*b for a, b in zip(vec(ra, de), cv))))) / R for d in dense for ra, de in d)
-    inside, ext = [], []
-    for s in allstars:
-        if sum(a*b for a, b in zip(s['v'], cv)) < math.cos((rad + 1) * R): continue
-        p = P(s['ra'], s['de'])
-        if p and any(pip(p, poly) for poly in polys): inside.append((s, p))
+    G[cid] = dict(ra0=ra0, de0=de0, P=P, polys=polys, cv=cv, rad=rad)
+    for st in allstars:
+        if sum(a*b for a, b in zip(st['v'], cv)) < math.cos((rad + 1) * R): continue
+        q = P(st['ra'], st['de'])
+        if q and any(pip(q, poly) for poly in polys): owner.setdefault(st['id'], cid)
+# 境界線の上に落ちてどの空域にも入らなかった星は、いちばん近い境界の星座に入れる
+def segdist(q, poly):
+    best = 1e9
+    for i in range(len(poly)):
+        (x1, y1), (x2, y2) = poly[i], poly[(i + 1) % len(poly)]
+        L2 = (x2 - x1) ** 2 + (y2 - y1) ** 2 or 1e-12
+        t = max(0, min(1, ((q[0] - x1) * (x2 - x1) + (q[1] - y1) * (y2 - y1)) / L2))
+        best = min(best, math.hypot(q[0] - x1 - t * (x2 - x1), q[1] - y1 - t * (y2 - y1)))
+    return best
+for st in allstars:
+    if st['id'] in owner: continue
+    cands = []
+    for cid, g in G.items():
+        if sum(a*b for a, b in zip(st['v'], g['cv'])) < math.cos((g['rad'] + 1) * R): continue
+        q = g['P'](st['ra'], st['de'])
+        if q: cands.append((min(segdist(q, poly) for poly in g['polys']), cid))
+    cands.sort(); owner[st['id']] = cands[0][1]
+    print('boundary star', st['id'], st['mag'], '->', cands[0][1], round(cands[0][0] * 60, 3), "arcmin", file=sys.stderr)
+assert all(st['id'] in owner for st in allstars)
+
+index = []
+for cid, rs in sorted(rings.items()):
+    g = G[cid]; ra0, de0, P, polys = g['ra0'], g['de0'], g['P'], g['polys']
+    inside = [(st, P(st['ra'], st['de'])) for st in allstars if owner[st['id']] == cid]
     inside.sort(key=lambda t: t[0]['mag'])
     sid = {s['id']: i for i, (s, p) in enumerate(inside)}
     out_stars = [[p[0], p[1], s['mag'], s['bv'], s['ja'] or s['name'], s['desig']] for s, p in inside]

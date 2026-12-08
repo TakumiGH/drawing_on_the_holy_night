@@ -56,10 +56,10 @@ function milkyWay(d) {
   const { w, h, v } = d.mw;
   const c = canvas(w, h), g = c.getContext('2d');
   const img = g.createImageData(w, h);
-  const A = [0, 16, 27, 40, 56, 74];
+  const A = [0, 12, 24, 40, 60, 84];
   for (let k = 0; k < w * h; k++) {
     const a = A[+v[k]];
-    img.data[k * 4] = 168; img.data[k * 4 + 1] = 180; img.data[k * 4 + 2] = 212; img.data[k * 4 + 3] = a;
+    img.data[k * 4] = 176; img.data[k * 4 + 1] = 184; img.data[k * 4 + 2] = 206; img.data[k * 4 + 3] = a;
   }
   g.putImageData(img, 0, 0);
   let cur = c;
@@ -84,14 +84,26 @@ function milkyWay(d) {
   bg.globalCompositeOperation = 'destination-out';
   let seed = d.id.charCodeAt(0) * 131 + d.id.charCodeAt(1) * 7 + (d.id.charCodeAt(2) || 1);
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let k = 0; k < 420; k++) {
-    const x = rnd() * big.width, y = rnd() * big.height, r = 5 + rnd() * 30;
+  for (let k = 0; k < 1400; k++) {
+    const big1 = k < 300;
+    const x = rnd() * big.width, y = rnd() * big.height, r = big1 ? 10 + rnd() * 34 : 2 + rnd() * 9;
     const gr = bg.createRadialGradient(x, y, 0, x, y, r);
-    gr.addColorStop(0, `rgba(0,0,0,${0.12 + rnd() * 0.32})`);
+    gr.addColorStop(0, `rgba(0,0,0,${big1 ? 0.15 + rnd() * 0.35 : 0.1 + rnd() * 0.35})`);
     gr.addColorStop(1, 'rgba(0,0,0,0)');
     bg.fillStyle = gr;
     bg.fillRect(x - r, y - r, r * 2, r * 2);
   }
+  // 明るいむら（星雲状の濃いところ）
+  bg.globalCompositeOperation = 'source-atop';
+  for (let k = 0; k < 160; k++) {
+    const x = rnd() * big.width, y = rnd() * big.height, r = 4 + rnd() * 16;
+    const gr = bg.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, `rgba(215,220,235,${0.08 + rnd() * 0.14})`);
+    gr.addColorStop(1, 'rgba(215,220,235,0)');
+    bg.fillStyle = gr;
+    bg.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  bg.globalCompositeOperation = 'destination-out';
   // 画像の四辺をなだらかに消す
   const W = big.width, H = big.height, fx = W * 0.14, fy = H * 0.14;
   const edge = (x0, y0, x1, y1, rx, ry, rw, rh) => {
@@ -118,7 +130,7 @@ function grainPattern(ctx) {
     for (let k = 0; k < 160 * 160; k++) {
       const n = rnd();
       img.data[k * 4] = 150; img.data[k * 4 + 1] = 165; img.data[k * 4 + 2] = 210;
-      img.data[k * 4 + 3] = n > 0.985 ? 26 : n * 9;
+      img.data[k * 4 + 3] = n > 0.99 ? 14 : n * 5;
     }
     g.putImageData(img, 0, 0);
     grain = c;
@@ -150,14 +162,14 @@ function sprite(bv, bright) {
   const [r, g, b] = bvColor(Math.round(Math.max(-0.4, Math.min(2, bv)) * 10) / 10);
   const S = 128, c = canvas(S, S), x = c.getContext('2d');
   const gr = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-  // 芯（白っぽい）→ 色のにじみ → ごく淡い光
-  const core = bright ? 0.16 : 0.24;
+  // 鋭い芯 → 色のついた細いにじみ → ごく淡い光（明るい星だけ広め）
+  const core = bright ? 0.12 : 0.2;
   gr.addColorStop(0, 'rgba(255,255,255,1)');
-  gr.addColorStop(core * 0.55, 'rgba(255,255,255,0.97)');
-  gr.addColorStop(core, `rgba(${r},${g},${b},0.9)`);
-  gr.addColorStop(core * 1.6, `rgba(${r},${g},${b},0.28)`);
-  gr.addColorStop(core * 2.6, `rgba(${r},${g},${b},${bright ? 0.09 : 0.04})`);
-  gr.addColorStop(bright ? 0.75 : 0.9, `rgba(${r},${g},${b},${bright ? 0.02 : 0})`);
+  gr.addColorStop(core * 0.6, `rgba(${Math.round((255 + r) / 2)},${Math.round((255 + g) / 2)},${Math.round((255 + b) / 2)},1)`);
+  gr.addColorStop(core, `rgba(${r},${g},${b},0.75)`);
+  gr.addColorStop(core * 1.35, `rgba(${r},${g},${b},0.16)`);
+  gr.addColorStop(core * 2.2, `rgba(${r},${g},${b},${bright ? 0.07 : 0.025})`);
+  gr.addColorStop(bright ? 0.6 : 0.7, `rgba(${r},${g},${b},${bright ? 0.022 : 0})`);
   gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
   x.fillStyle = gr;
   x.fillRect(0, 0, S, S);
@@ -167,11 +179,11 @@ function sprite(bv, bright) {
 
 // 等級から見かけの半径（CSS px、星の芯の大きさ）
 export function starRadius(mag, zoom = 1) {
-  const r = 0.55 + 0.36 * Math.pow(Math.max(0, 6.6 - mag), 1.32);
+  const r = 0.6 + 0.2 * Math.pow(Math.max(0, 6.6 - mag), 1.45);
   return r * Math.pow(Math.max(1, zoom), 0.3);
 }
 function starAlpha(mag) {
-  return Math.max(0.32, Math.min(1, 0.32 + (6.3 - mag) * 0.2));
+  return Math.max(0.28, Math.min(1, 0.28 + (6.2 - mag) * 0.21));
 }
 
 export class View {
@@ -238,14 +250,14 @@ export function render(ctx, d, v, o = {}) {
   if (o.bg !== false) {
     // 夜空の地色（わずかな明るさのむら）
     const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#060a17');
-    g.addColorStop(0.6, '#070c1b');
-    g.addColorStop(1, '#03050c');
+    g.addColorStop(0, '#04060d');
+    g.addColorStop(0.6, '#05070f');
+    g.addColorStop(1, '#020309');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
     const g2 = ctx.createRadialGradient(W * 0.3, H * 0.25, 0, W * 0.3, H * 0.25, Math.max(W, H) * 0.9);
-    g2.addColorStop(0, 'rgba(30,48,92,0.28)');
-    g2.addColorStop(1, 'rgba(30,48,92,0)');
+    g2.addColorStop(0, 'rgba(34,46,74,0.22)');
+    g2.addColorStop(1, 'rgba(34,46,74,0)');
     ctx.fillStyle = g2;
     ctx.fillRect(0, 0, W, H);
   }
@@ -328,7 +340,7 @@ export function render(ctx, d, v, o = {}) {
     if (x < -60 || y < -60 || x > W + 60 || y > H + 60) continue;
     const r = rad(s.mag);
     const bright = s.mag < 1.6;
-    const core = bright ? 0.16 : 0.24;
+    const core = bright ? 0.12 : 0.2;
     const R = r / core;
     ctx.globalAlpha = s.ext ? 0.4 : starAlpha(s.mag);
     ctx.drawImage(sprite(s.bv, bright), x - R, y - R, R * 2, R * 2);
@@ -351,8 +363,8 @@ export function render(ctx, d, v, o = {}) {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(170,190,220,0.75)';
     const lim = 2.2 + Math.log2(Math.max(1, v.zoom)) * 1.3;
-    const pts = d.inS.filter(s => s.mag < 4.8).map(s => [v.sx(s), v.sy(s), s.i]);
-    const boxes = [];
+    const pts = d.inS.map(s => [v.sx(s), v.sy(s), s.i]);
+    const boxes = (o.avoid || []).slice();
     for (const s of d.inS) {
       if (!s.name || s.mag > lim) continue;
       if (/^[A-Za-z]/.test(s.name) && s.mag > 1.6) continue;
@@ -362,7 +374,7 @@ export function render(ctx, d, v, o = {}) {
         const b = [bx - 2, by - 7, bx + w + 2, by + 7];
         if (b[0] < 2 || b[2] > W - 2 || b[1] < 2 || b[3] > H - 2) continue;
         if (boxes.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) continue;
-        if (pts.some(([x, y, i]) => i !== s.i && x > b[0] - 3 && x < b[2] + 3 && y > b[1] - 3 && y < b[3] + 3)) continue;
+        if (pts.some(([x, y, i]) => i !== s.i && x > b[0] - 2 && x < b[2] + 2 && y > b[1] - 2 && y < b[3] + 2)) continue;
         boxes.push(b); ctx.fillText(s.name, bx, by); break;
       }
     }
