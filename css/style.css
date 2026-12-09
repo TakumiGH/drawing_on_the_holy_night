@@ -203,3 +203,30 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 
 .cmp-note small { font-size: 10.5px; color: var(--muted); }
 .g-body p.g-src, .sheet-body p.g-src { margin-top: 10px; font-size: 12px; line-height: 1.6; color: var(--muted); }
+
+/* ---------- チュートリアル ---------- */
+.mode.mode-tut { border-color: rgba(255,196,110,.42); background: linear-gradient(135deg, rgba(48,38,20,.55), rgba(12,20,40,.62)); }
+.mode.mode-tut .mode-k { border-color: rgba(255,196,110,.55); color: var(--gold); box-shadow: inset 0 0 14px rgba(255,196,110,.18); }
+.mode.mode-tut .mode-k svg { width: 22px; height: 22px; }
+.tut { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column;
+  background: radial-gradient(120% 60% at 50% 0%, #0b1530, #03060d 70%); }
+.tut .bar h1 small { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 4px; letter-spacing: .08em; }
+.tut-fig { margin: 0; padding: 10px 12px 0; }
+.tut-fig canvas { display: block; width: 100%; height: min(38vh, 340px); min-height: 200px; border-radius: 16px;
+  border: 1px solid var(--line); background: #02040b; }
+.tut-fig figcaption { color: var(--muted); font-size: 12px; text-align: center; margin: 6px 0 0; line-height: 1.5; }
+.tut-card { flex: 1; max-width: 560px; width: 100%; margin: 0 auto; padding: 14px 20px 8px; }
+.tut-k { margin: 0; color: var(--gold); font-size: 12px; letter-spacing: .2em; }
+.tut-card h2 { margin: 4px 0 10px; font-size: 20px; font-weight: 600; line-height: 1.45;
+  font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif; }
+.tut-card p { margin: 0 0 10px; font-size: 14.5px; line-height: 1.85; color: #d4dbe8; }
+.tut-card b { color: var(--text); }
+.tut-how { margin: 4px 0 6px; padding: 0 0 0 1.2em; font-size: 14px; line-height: 1.7; color: #d4dbe8; }
+.tut-how li { margin-bottom: 4px; }
+.tut-nav { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px;
+  padding: 10px 20px calc(12px + var(--safe-b)); max-width: 560px; width: 100%; margin: 0 auto;
+  background: linear-gradient(to top, rgba(3,6,13,.98) 60%, rgba(3,6,13,0)); }
+.tut-nav .btn { flex: 1; }
+.tut-dots { display: flex; gap: 6px; }
+.tut-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(160,185,225,.3); }
+.tut-dots i.on { background: var(--gold); }

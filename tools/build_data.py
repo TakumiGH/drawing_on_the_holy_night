@@ -159,33 +159,3 @@ for cid, rs in sorted(rings.items()):
     index.append(dict(id=cid, ja=m['ja'], la=m['name'], n=len(inside), zod=cid in ZOD, de=round(de0, 1), ra=round(ra0, 1)))
     print(cid, m['ja'], len(inside), 'lines', len(segs), 'ext', len(out_stars) - len(inside), 'miss', miss, file=sys.stderr)
 json.dump(index, open(f'{OUT}/index.json', 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
-
-# ---- Milky Way brightness grid per constellation ----
-import numpy as np
-from matplotlib.path import Path
-mw = L('mw.json')
-levels = []
-for f in mw['features']:
-    rs = [np.array(r) for poly in f['geometry']['coordinates'] for r in poly]
-    levels.append([Path(r) for r in rs])
-for cid in sorted(rings):
-    fn = f'{OUT}/c/{cid}.json'; d = json.load(open(fn, encoding='utf-8'))
-    x0, y0, x1, y1 = d['bbox']; pad = 0.6 * max(x1 - x0, y1 - y0)
-    x0 -= pad; y0 -= pad; x1 += pad; y1 += pad
-    W = 96; H = max(8, int(round(W * (y1 - y0) / (x1 - x0))))
-    if H > 96: H = 96; W = max(8, int(round(H * (x1 - x0) / (y1 - y0))))
-    gx, gy = np.meshgrid(np.linspace(x0, x1, W), np.linspace(y1, y0, H))
-    X = -gx.ravel() * R; Y = gy.ravel() * R
-    rho = np.hypot(X, Y) + 1e-12; c = 2 * np.arctan(rho / 2)
-    d0 = d['de'] * R; ra0 = d['ra'] * R
-    dec = np.arcsin(np.cos(c) * np.sin(d0) + Y * np.sin(c) * np.cos(d0) / rho)
-    ra = ra0 + np.arctan2(X * np.sin(c), rho * np.cos(d0) * np.cos(c) - Y * np.sin(d0) * np.sin(c))
-    ra = (np.degrees(ra) + 180) % 360 - 180
-    pts = np.column_stack([ra, np.degrees(dec)])
-    val = np.zeros(len(pts), dtype=int)
-    for li, paths in enumerate(levels):
-        inside = np.zeros(len(pts), dtype=bool)
-        for p in paths: inside ^= p.contains_points(pts)
-        val = np.where(inside, li + 1, val)
-    d['mw'] = dict(w=W, h=H, box=[round(x0, 3), round(y0, 3), round(x1, 3), round(y1, 3)], v=''.join(map(str, val)))
-    json.dump(d, open(fn, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))

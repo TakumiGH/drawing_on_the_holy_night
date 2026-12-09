@@ -2,7 +2,7 @@ import { loadIndex, loadMyths, loadConst, View, render, renderLoupe, starRadius,
 
 const $app = document.getElementById('app');
 const $toast = document.getElementById('toast');
-const MODE_LABEL = { 12: '12星座モード', 88: '88星座モード', pick: 'えらんで描くモード' };
+const MODE_LABEL = { 12: '12星座モード', 88: '88星座モード', pick: 'えらんで描くモード', tut: 'チュートリアル' };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ico = {
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>',
@@ -13,6 +13,7 @@ const ico = {
   fit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>',
   tag: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h9M5 17h11"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.5 5.3 5.8.7-4.3 4 1.1 5.7L12 16.4l-5.1 2.8 1.1-5.7-4.3-4 5.8-.7z"/></svg>',
   dice: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2"/><circle cx="15" cy="15" r="1.2"/><circle cx="15" cy="9" r="1.2"/><circle cx="9" cy="15" r="1.2"/></svg>',
 };
 
@@ -67,6 +68,7 @@ async function route() {
     if (page === 'draw') return drawPage(arg);
     if (page === 'guide') return guidePage(arg);
     if (page === 'compare') return comparePage(arg);
+    if (page === 'tutorial') return tutorialPage(arg);
     if (page === 'start') { if (!['12', '88'].includes(arg)) return location.replace('#/'); setMode(arg); location.replace('#/draw/' + await randomPick(arg)); return; }
   } catch (e) {
     console.error(e);
@@ -118,6 +120,10 @@ async function home() {
         <p class="brand-lead">星座の空域に見える星だけを使って、お題の星座の題材を描いてみましょう。描き終えたら、よく使われる星座線と並べて見比べられます。</p>
       </header>
       <nav class="modes" aria-label="お題の選び方">
+        <a class="mode mode-tut" href="#/tutorial/1">
+          <span class="mode-k">${ico.star}</span>
+          <span class="mode-t"><b>はじめに（チュートリアル）</b><small>星座ってなに？ 遊び方は？ しし座を描きながら覚えよう。</small></span>
+        </a>
         <a class="mode" href="#/start/12">
           <span class="mode-k">12</span>
           <span class="mode-t"><b>12星座モード</b><small>おひつじ座〜うお座の黄道12星座からランダムに出題。初めての人に。</small></span>
@@ -314,13 +320,13 @@ async function drawPage(id) {
   $app.innerHTML = `
   <section class="draw">
     <header class="bar draw-bar">
-      <a class="btn-ico" href="${mode === 'pick' ? '#/list/pick' : '#/'}" aria-label="もどる">${ico.back}</a>
+      <a class="btn-ico" href="${mode === 'pick' ? '#/list/pick' : mode === 'tut' ? '#/tutorial/3' : '#/'}" aria-label="もどる">${ico.back}</a>
       <div class="topic">
         <small>${esc(MODE_LABEL[mode] || '')} ・ お題</small>
         <h1>${esc(c.ja)}</h1>
         <p class="topic-sub">${esc(m.subject || '')}を描こう</p>
       </div>
-      ${mode !== 'pick' ? `<button class="btn-ico js-skip" aria-label="別のお題にする">${ico.dice}</button>` : '<span class="bar-gap"></span>'}
+      ${mode === '12' || mode === '88' ? `<button class="btn-ico js-skip" aria-label="別のお題にする">${ico.dice}</button>` : '<span class="bar-gap"></span>'}
     </header>
     <div class="stage">
       <canvas class="sky" aria-label="${esc(c.ja)}の空域。星をタップして線でつなぎます"></canvas>
@@ -694,6 +700,95 @@ async function drawPage(id) {
   cleanup = () => { ro.disconnect(); cancelAnimationFrame(raf); stopAnim(); };
 }
 
+// ---------- チュートリアル ----------
+const TUT = [
+  {
+    id: 'Ori', lines: true,
+    k: '星座とは？',
+    h: '星をつないで、ものに見立てる',
+    body: `<p>夜空の星は、ばらばらに散らばっているだけです。それでも人は大昔から、明るい星どうしを心の中で結んで、動物や英雄や道具の姿を思いえがいてきました。これが<b>星座</b>のはじまりです。</p>
+      <p>メソポタミアや古代ギリシャで生まれた星座が受けつがれ、いまの星座のもとになっています。</p>`,
+    cap: 'オリオン座。3つ並んだ星をベルトに見立てた、狩人の姿です。',
+  },
+  {
+    id: 'Ori', bounds: true,
+    k: 'IAUが決めた88星座',
+    h: '決まっているのは「区画」だけ',
+    body: `<p>星座の数や名前は、国や時代によってばらばらでした。そこで<b>国際天文学連合（IAU）</b>は1922年に星座を88個に決め、1928年には空を88の区画に切り分ける境界線を定めました（1930年に発表）。いま天文学で「〇〇座」といえば、この区画のことです。</p>
+      <p>ところが、IAUが決めたのは<b>区画の境界線だけ</b>。どの星をどう結ぶかは決められていません。本やアプリによって星座線が少しずつちがうのはそのためです。</p>`,
+    cap: '点線で囲まれた区画がオリオン座。中の星をどう結ぶかは自由です。',
+  },
+  {
+    id: 'Leo', play: true,
+    k: '遊び方',
+    h: 'しし座でライオンを描いてみよう',
+    body: `<p>ここに「しし座」の区画と、その中に見える星（6等星まで）があります。好きな星を結んで、<b>ライオン</b>を描いてみましょう。</p>
+      <ul class="tut-how">
+        <li><b>星をタップ</b>して、次の星をタップすると線がつながります。</li>
+        <li>線をタップすると消せます。「1つ戻す」「全消し」もあります。</li>
+        <li>2本指で拡大・移動。迷ったら「ヒント」で形や神話を読めます。</li>
+        <li>描けたら「完成」。よく使われる星座線と並べて見比べられます。</li>
+      </ul>`,
+    cap: 'しし座の区画。まだ線は引かれていません。',
+  },
+];
+
+async function tutorialPage(arg) {
+  const n = Math.max(1, Math.min(TUT.length, parseInt(arg, 10) || 1));
+  if (String(n) !== arg) return location.replace('#/tutorial/' + n);
+  const T = TUT[n - 1];
+  const [idx, d] = await Promise.all([loadIndex(), loadConst(T.id)]);
+  const c = idx.find(x => x.id === T.id);
+  const last = n === TUT.length;
+  $app.innerHTML = `
+  <section class="tut">
+    <header class="bar">
+      <a class="btn-ico" href="${n > 1 ? '#/tutorial/' + (n - 1) : '#/'}" aria-label="もどる">${ico.back}</a>
+      <h1>はじめに <small>${n} / ${TUT.length}</small></h1>
+      <a class="btn-ico tut-close" href="#/" aria-label="ホームへ">${ico.close}</a>
+    </header>
+    <figure class="tut-fig">
+      <canvas aria-label="${esc(c.ja)}の空域"></canvas>
+      <figcaption>${esc(T.cap)}</figcaption>
+    </figure>
+    <article class="tut-card">
+      <p class="tut-k">${esc(T.k)}</p>
+      <h2>${esc(T.h)}</h2>
+      ${T.body}
+    </article>
+    <nav class="tut-nav">
+      <div class="tut-dots" aria-hidden="true">${TUT.map((_, i) => `<i class="${i + 1 === n ? 'on' : ''}"></i>`).join('')}</div>
+      ${last ? '<button class="btn primary js-go">しし座を描いてみる</button>' : `<a class="btn primary" href="#/tutorial/${n + 1}">次へ</a>`}
+    </nav>
+  </section>`;
+  const cv = $app.querySelector('.tut-fig canvas');
+  const paint = () => {
+    const r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const dpr = Math.min(3, devicePixelRatio || 1);
+    cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+    const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const v = new View(d, r.width, r.height, { t: 14, r: 14, b: 14, l: 14 });
+    render(ctx, d, v, { lines: T.lines ? d.lines : [], lineColor: 'rgba(255,196,110,0.95)', starScale: 1 });
+    if (T.bounds) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,196,110,0.9)'; ctx.lineWidth = 1.6; ctx.setLineDash([6, 5]);
+      ctx.shadowColor = 'rgba(255,196,110,0.6)'; ctx.shadowBlur = 8;
+      for (const ring of d.bounds) {
+        ctx.beginPath();
+        ring.forEach(([x, y], i) => { const [px, py] = v.P(x, y); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+        ctx.closePath(); ctx.stroke();
+      }
+      ctx.restore();
+    }
+  };
+  const $go = $app.querySelector('.js-go');
+  if ($go) $go.onclick = () => { setMode('tut'); location.hash = '#/draw/' + T.id; };
+  const ro = new ResizeObserver(() => requestAnimationFrame(paint));
+  ro.observe(cv);
+  cleanup = () => ro.disconnect();
+}
+
 // ---------- 見比べ ----------
 async function comparePage(id) {
   const [idx, myths, d] = await Promise.all([loadIndex(), loadMyths(), loadConst(id)]);
@@ -723,7 +818,7 @@ async function comparePage(id) {
     <p class="cmp-note">星座線の引き方は一通りではありません。${esc(m.subject || '')}らしく見えるのはどちら？<br><small>よく使われる星座線：IAUの星座図をもとにした線（d3-celestial、一部修正あり）</small></p>
     <div class="cmp-actions">
       <a class="btn" href="#/draw/${id}">描きなおす</a>
-      ${mode === 'pick' ? '<a class="btn primary" href="#/list/pick">ほかの星座へ</a>' : `<button class="btn primary js-next">次のお題へ</button>`}
+      ${mode === 'pick' ? '<a class="btn primary" href="#/list/pick">ほかの星座へ</a>' : mode === 'tut' ? '<a class="btn primary" href="#/">モードを選んで遊ぶ</a>' : `<button class="btn primary js-next">次のお題へ</button>`}
     </div>
   </section>`;
   const $cmp = $app.querySelector('.cmp');

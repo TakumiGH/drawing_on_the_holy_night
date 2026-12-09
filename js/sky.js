@@ -1,6 +1,5 @@
 // 星空の描画（キャンバス）。座標は星座ごとの立体射影（度単位、x は東が左、y は北が上）
 const cache = new Map();
-const mwKeep = [];
 let indexPromise, mythPromise;
 
 export function loadIndex() {
@@ -52,72 +51,6 @@ function prep(d) {
 }
 
 // 天の川の明るさ格子を、なめらかで端の目立たない画像にする
-function milkyWay(d) {
-  const { w, h, v } = d.mw;
-  const c = canvas(w, h), g = c.getContext('2d');
-  const img = g.createImageData(w, h);
-  const A = [0, 24, 40, 58, 78, 102];
-  for (let k = 0; k < w * h; k++) {
-    const a = A[+v[k]];
-    img.data[k * 4] = 170; img.data[k * 4 + 1] = 182; img.data[k * 4 + 2] = 212; img.data[k * 4 + 3] = a;
-  }
-  g.putImageData(img, 0, 0);
-  let cur = c;
-  for (const f of [2, 2, 2]) { // 少しずつ拡大して補間
-    const n = canvas(cur.width * f, cur.height * f), ng = n.getContext('2d');
-    ng.imageSmoothingEnabled = true; ng.imageSmoothingQuality = 'high';
-    ng.drawImage(cur, 0, 0, n.width, n.height);
-    cur = n;
-  }
-  // ぼかし（ずらして重ねる）
-  const big = canvas(cur.width, cur.height), bg = big.getContext('2d');
-  const rad = 10;
-  for (let k = 0; k < 12; k++) {
-    const a = (k / 12) * Math.PI * 2;
-    bg.globalAlpha = 1 / 7;
-    bg.drawImage(cur, Math.cos(a) * rad, Math.sin(a) * rad);
-  }
-  bg.globalAlpha = 0.35;
-  bg.drawImage(cur, 0, 0);
-  bg.globalAlpha = 1;
-  // むら（暗い筋や雲のような濃淡）
-  bg.globalCompositeOperation = 'destination-out';
-  let seed = d.id.charCodeAt(0) * 131 + d.id.charCodeAt(1) * 7 + (d.id.charCodeAt(2) || 1);
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let k = 0; k < 1400; k++) {
-    const big1 = k < 300;
-    const x = rnd() * big.width, y = rnd() * big.height, r = big1 ? 10 + rnd() * 34 : 2 + rnd() * 9;
-    const gr = bg.createRadialGradient(x, y, 0, x, y, r);
-    gr.addColorStop(0, `rgba(0,0,0,${big1 ? 0.15 + rnd() * 0.35 : 0.1 + rnd() * 0.35})`);
-    gr.addColorStop(1, 'rgba(0,0,0,0)');
-    bg.fillStyle = gr;
-    bg.fillRect(x - r, y - r, r * 2, r * 2);
-  }
-  // 明るいむら（星雲状の濃いところ）
-  bg.globalCompositeOperation = 'source-atop';
-  for (let k = 0; k < 160; k++) {
-    const x = rnd() * big.width, y = rnd() * big.height, r = 4 + rnd() * 16;
-    const gr = bg.createRadialGradient(x, y, 0, x, y, r);
-    gr.addColorStop(0, `rgba(215,220,235,${0.08 + rnd() * 0.14})`);
-    gr.addColorStop(1, 'rgba(215,220,235,0)');
-    bg.fillStyle = gr;
-    bg.fillRect(x - r, y - r, r * 2, r * 2);
-  }
-  bg.globalCompositeOperation = 'destination-out';
-  // 画像の四辺をなだらかに消す
-  const W = big.width, H = big.height, fx = W * 0.14, fy = H * 0.14;
-  const edge = (x0, y0, x1, y1, rx, ry, rw, rh) => {
-    const gr = bg.createLinearGradient(x0, y0, x1, y1);
-    gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    bg.fillStyle = gr; bg.fillRect(rx, ry, rw, rh);
-  };
-  edge(0, 0, fx, 0, 0, 0, fx, H);
-  edge(W, 0, W - fx, 0, W - fx, 0, fx, H);
-  edge(0, 0, 0, fy, 0, 0, W, fy);
-  edge(0, H, 0, H - fy, 0, H - fy, W, fy);
-  bg.globalCompositeOperation = 'source-over';
-  return big;
-}
 
 // 夜空の細かな粒子（背景の質感）
 let grain;
@@ -268,19 +201,6 @@ export function render(ctx, d, v, o = {}) {
     ctx.fillStyle = g2;
     ctx.fillRect(0, 0, W, H);
   }
-  // 天の川（画像は直近の数星座ぶんだけ持つ）
-  if (!d.mwImg) {
-    d.mwImg = milkyWay(d);
-    mwKeep.push(d);
-    while (mwKeep.length > 8) mwKeep.shift().mwImg = null;
-  }
-  const [mx0, my0, mx1, my1] = d.mw.box;
-  ctx.save();
-  ctx.translate(v.tx, v.ty);
-  if (v.rot) ctx.rotate(-v.rot);
-  ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(d.mwImg, mx0 * v.s, -my1 * v.s, (mx1 - mx0) * v.s, (my1 - my0) * v.s);
-  ctx.restore();
   // 粒子
   if (o.bg !== false) {
     ctx.fillStyle = grainPattern(ctx);
